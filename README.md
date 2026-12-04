@@ -54,6 +54,30 @@ TMDB URL, e.g. `themoviedb.org/movie/603-the-matrix` → `603`.
 
 Every workflow run lists titles that were not found or matched with low confidence in the run summary.
 
+## Letterboxd ratings
+
+My own [Letterboxd](https://letterboxd.com/ckatzorke/) rating shows as stars on every movie card, and
+the detail view links to my review (or to the film on Letterboxd if there is no review). The data comes
+from two sources:
+
+- `data/letterboxd.csv`, imported from a Letterboxd data export (Settings → Data → Export your data):
+
+  ```sh
+  npm run letterboxd -- ~/Downloads/letterboxd-ckatzorke-2026-11-06-23-41-utc.zip
+  ```
+
+  It keeps only title, year, rating and links: the review texts are not copied. These films are matched
+  to TMDB by title (German, original or English) and release year, ±1 year.
+- The [RSS feed](https://letterboxd.com/ckatzorke/rss/), read on every build. It has the recent diary
+  entries with their TMDB IDs, so new ratings show up without a new export, at least for the weekly
+  rebuild. If the feed can't be fetched, the build continues and reports it.
+
+The build summary lists purchased movies that were watched but not rated, and those not found at all.
+If a film is matched wrongly or not at all because Letterboxd has a different title or year, put the TMDB
+ID in the `TMDB ID` column of its row in `data/letterboxd.csv`. A new import keeps these IDs.
+
+The user name is set in `src/config.json` under `letterboxd`.
+
 ## Local development
 
 Requires Node.js 20+. There are no npm dependencies.
@@ -63,6 +87,7 @@ export TMDB_API_KEY=...      # v3 API key or v4 read access token
 npm run resolve              # show which TMDB entry each unpinned row matches
 npm run resolve -- --all     # include rows that already have an ID
 npm run resolve -- --write   # write the matches into the TMDB ID column
+npm run letterboxd -- <zip>  # import a Letterboxd export into data/letterboxd.csv
 npm run build                # build into dist/
 npm run serve                # preview on http://localhost:8080
 ```
@@ -73,6 +98,7 @@ TMDB responses are cached in `.cache/` (searches 60 days, details 14 days).
 
 ```
 data/movies-digital.csv      purchase list
+data/letterboxd.csv          my Letterboxd ratings and review links (npm run letterboxd)
 src/config.json              language, region, store names, logos and colors
 src/templates/index.html     page template (Alpine.js markup)
 src/assets/                  CSS, JS, icons, vendored Alpine.js and Fuse.js

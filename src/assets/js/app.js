@@ -12,6 +12,7 @@ const SORTS = [
   { key: 'title', label: 'Titel', desc: false, value: m => m.title },
   { key: 'year', label: 'Erscheinungsjahr', desc: true, value: m => m.year ?? 0 },
   { key: 'rating', label: 'Bewertung', desc: true, value: m => m.rating ?? 0 },
+  { key: 'mine', label: 'Meine Bewertung', desc: true, value: m => m.letterboxd?.rating ?? 0 },
   { key: 'runtime', label: 'Laufzeit', desc: true, value: m => m.runtime ?? 0 },
 ];
 
@@ -360,6 +361,14 @@ document.addEventListener('alpine:init', () => {
     },
 
     formatRating: r => (r == null ? '' : Number(r).toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })),
+
+    // Letterboxd ratings: 0.5 to 5 stars in half steps
+    stars: r => (r ? '★'.repeat(Math.floor(r)) + (r % 1 ? '½' : '') : ''),
+
+    myRatingLabel(m) {
+      const r = m.letterboxd?.rating;
+      return r ? `Meine Bewertung auf Letterboxd: ${r.toLocaleString(LOCALE)} von 5 Sternen` : '';
+    },
 
     formatRuntime(minutes) {
       const h = Math.floor(minutes / 60), m = minutes % 60;

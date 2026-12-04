@@ -8,5 +8,6 @@
     "Apple": { "label": "Apple TV", "icon": "apple.svg", "color": "#3a8fc8" },
     "Amazon Prime": { "label": "Amazon", "icon": "amazon.svg", "color": "#c27d1c" }
   },
-  "fallbackPlatformColor": "#7d8b93"
+  "fallbackPlatformColor": "#7d8b93",
+  "letterboxd": { "user": "ckatzorke", "csv": "data/letterboxd.csv" }
 }

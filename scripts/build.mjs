@@ -6,6 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { setup, resolveAll, ROOT } from './lib/pipeline.mjs';
 import { loadGenres, loadDetails } from './lib/details.mjs';
+import { loadLetterboxd } from './lib/letterboxd.mjs';
 
 const DIST = path.join(ROOT, 'dist');
 
@@ -14,7 +15,7 @@ const genreNames = await loadGenres(tmdb, ctx);
 const resolved = await resolveAll(tmdb, ctx, csv.rows);
 
 const items = new Map();
-const problems = { errors: [...csv.warnings], unmatched: [], fuzzy: [] };
+const problems = { errors: [...csv.warnings], unmatched: [], fuzzy: [], unrated: [], unlogged: [] };
 
 await Promise.all(
   resolved.flatMap(({ row, result, error }) => {
@@ -57,6 +58,24 @@ const list = [...items.values()].map(({ genreIds = [], ...item }) => {
 });
 list.sort((a, b) => (b.purchases[0].date ?? '').localeCompare(a.purchases[0].date ?? '') || a.title.localeCompare(b.title));
 
+const letterboxd = await loadLetterboxd(config, ROOT);
+if (letterboxd) await addLetterboxd(list);
+
+// Matches by TMDB ID (RSS feed, pinned rows), else by title and year: German, original, then English title.
+async function addLetterboxd(items) {
+  if (letterboxd.feedError) problems.errors.push(letterboxd.feedError);
+  await Promise.all(items.filter(i => i.type === 'movie').map(async item => {
+    let match = letterboxd.match(item.tmdbId, item.year, [item.title, item.originalTitle]);
+    if (!match && ctx.fallbackLanguage) {
+      const en = await tmdb.get(`/movie/${item.tmdbId}`, { language: ctx.fallbackLanguage });
+      match = letterboxd.match(item.tmdbId, item.year, [en?.title]);
+    }
+    if (match) item.letterboxd = match;
+    if (!match) problems.unlogged.push(item);
+    else if (match.rating == null) problems.unrated.push(item);
+  }));
+}
+
 const platforms = { ...config.platforms };
 for (const name of new Set(csv.rows.map(r => r.platform))) {
   platforms[name] ??= { label: name, icon: null, color: config.fallbackPlatformColor };
@@ -72,7 +91,13 @@ fs.writeFileSync(path.join(DIST, 'data/movies.json'), json);
 fs.writeFileSync(path.join(DIST, '.nojekyll'), '');
 
 const version = crypto.createHash('sha1').update(json).update(fs.readFileSync(path.join(ROOT, 'src/assets/js/app.js'))).update(fs.readFileSync(path.join(ROOT, 'src/assets/css/style.css'))).digest('hex').slice(0, 10);
-const vars = { title: config.title, version, count: String(list.filter(i => i.type !== 'unknown').length), lang: config.language.slice(0, 2) };
+const vars = {
+  title: config.title,
+  version,
+  count: String(list.filter(i => i.type !== 'unknown').length),
+  lang: config.language.slice(0, 2),
+  letterboxdUser: config.letterboxd?.user ?? '',
+};
 const template = fs.readFileSync(path.join(ROOT, 'src/templates/index.html'), 'utf8');
 fs.writeFileSync(path.join(DIST, 'index.html'), template.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => vars[k] ?? m));
 
@@ -86,6 +111,11 @@ function writeReport() {
     `${csv.rows.length} CSV rows → ${list.length} titles on the page. TMDB requests: ${tmdb.stats.fetched} fetched, ${tmdb.stats.cached} from cache.`,
     '',
   ];
+  if (letterboxd) {
+    const movies = list.filter(i => i.type === 'movie').length;
+    const rated = list.filter(i => i.letterboxd?.rating != null).length;
+    lines.push(`Letterboxd: ${rated} of ${movies} movies rated, ${problems.unrated.length} watched without rating, ${problems.unlogged.length} not found (${letterboxd.stats.rows} films from the export, ${letterboxd.stats.feed} from the RSS feed).`, '');
+  }
   if (problems.errors.length) lines.push('### Errors', '', ...problems.errors.map(e => `- ${e}`), '');
   if (problems.unmatched.length) {
     lines.push('### Not found on TMDB', '', 'Fix the title or set the `TMDB ID` column for these rows.', '');
@@ -96,6 +126,13 @@ function writeReport() {
     lines.push('| Line | CSV title | Matched |', '|---|---|---|');
     lines.push(...problems.fuzzy.map(({ row, label }) => `| ${row.line} | ${row.title} | ${label} |`), '');
   }
+  const movieList = (heading, intro, items) => {
+    if (!items.length) return;
+    lines.push(`### ${heading}`, '', intro, '', `<details><summary>${items.length} movies</summary>`, '');
+    lines.push(...items.sort((a, b) => a.title.localeCompare(b.title)).map(i => `- ${i.title} (${i.year ?? '?'}), TMDB ${i.tmdbId}${i.originalTitle !== i.title ? `, original: ${i.originalTitle}` : ''}`), '', '</details>', '');
+  };
+  movieList('Watched on Letterboxd, not rated', 'Rate them on Letterboxd and import a new export.', problems.unrated);
+  movieList('Not found on Letterboxd', 'Not logged yet, or the title or year differs: put the TMDB ID in the `TMDB ID` column of the film in `data/letterboxd.csv`.', problems.unlogged);
   const report = lines.join('\n');
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + '\n');
   console.log(report);

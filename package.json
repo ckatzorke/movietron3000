@@ -9,6 +9,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "resolve": "node scripts/resolve.mjs",
+    "letterboxd": "node scripts/letterboxd.mjs",
     "serve": "node scripts/serve.mjs"
   }
 }
